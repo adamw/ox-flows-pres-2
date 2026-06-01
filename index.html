@@ -27,18 +27,19 @@
 
 						## Loom ∈ Java 21+
 
-						```scala [|2,7]
-timed {
-  val threads = new Array[Thread](10_000_000)
-  val results = ConcurrentHashMap.newKeySet[Int]()
+						```java [|2,7]
+timed(() -> {
+  var threads = new Thread[10_000_000];
+  var results = ConcurrentHashMap.newKeySet();
 
-  for (i <- threads.indices)
-    threads(i) = Thread
+  for (int i = 0; i < threads.length; i++)
+    threads[i] = Thread
       .ofVirtual()
-      .start(() => results.add(0).discard);
+      .start(() -> results.add(0));
 
-  threads.foreach(_.join())
-}
+  for (var thread : threads)
+    thread.join();
+});
 						```
 						<!-- .element: class="fragment" -->
 
@@ -51,22 +52,22 @@ timed {
 
 						## Akka streams
 
-						```scala [|10|11|7-8,12|13|4-5,14|15]
-implicit val system: ActorSystem = ActorSystem("demo")
-implicit val ec: ExecutionContext = system.dispatcher
+						```java [|8|9|2-3,10-12|13|5-6,14|15]
+var system = ActorSystem.create("streams");
+var delayed = CompletableFuture.delayedExecutor(5,
+  TimeUnit.SECONDS);
 
-val nats = Source.unfold(0): i =>
-  Some((i + 1, i + 1))
+var nats = Source.unfold(0, i ->
+  Optional.of(Pair.create(i + 1, i + 1)));
 
-def delayedCompute(i: Int): Future[Int] =
-  after(5.seconds, using = system.scheduler)(Future(i * 3))
-
-val done: Future[Done] = Source.range(1, 100)
-  .throttle(1, 1.second)
-  .mapAsync(4)(i => delayedCompute(i).map(_ + 1))
-  .filter(_ % 2 == 0)
+Source.range(1, 100)
+  .throttle(1, Duration.ofSeconds(1))
+  .mapAsync(4, i -> CompletableFuture
+    .supplyAsync(() -> i * 3, delayed)
+    .thenApply(k -> k + 1))
+  .filter(i -> i % 2 == 0)
   .zip(nats)
-  .runForeach(println)
+  .runForeach(System.out::println, system);
 						```
 
 						---
@@ -86,18 +87,28 @@ val done: Future[Done] = Source.range(1, 100)
 						## From Reactive Streams to Virtual Threads
 						<!-- .element: style="background: linear-gradient(to right, #66C4DD, #58BA47); -webkit-background-clip: text; color: transparent;" -->
 
-						### [Adam Warski](https://warski.org), [SoftwareMill](https://softwaremill.com)
-						YavaConf, December 2025
+						### [Adam Warski](https://warski.org), [VirtusLab](https://virtuslab.com)
+						Java Vienna, June 2026
 
 						---
 
 						## Who am I?
 
-						* co-founder of [SoftwareMill](https://softwaremill.com), R&D
+						* head of R&D at [VirtusLab](https://virtuslab.com)
+						* co-founder of [SoftwareMill](https://softwaremill.com)
 						* software engineer: distributed systems, functional programming
 						* [blogger](https://warski.org/articles/)
 						* technologies: Java, Scala, Kafka, messaging, event sourcing
 						* [OSS](https://warski.org/projects/): sttp client, Tapir, Hibernate Envers, Jox & more
+
+						---
+
+						<img src="img/vl.png" alt="VirtusLab logo" style="height: 150px;">
+
+						#### Java, Scala, Kotlin, AI, Developer Tooling, Bazel, Kafka, Backends, ...
+						<!-- .element: style="color: #42AFFAFF;" -->
+
+						#### Trying to make sense of all the new AI tooling as well through [Visdom](https://virtuslab.com/services/visdom)
 
 						---
 
@@ -112,13 +123,6 @@ val done: Future[Done] = Source.range(1, 100)
 						  * 2017: start
 						  * 2023: stable release in Java 21 (LTS)
 						  * 2025: final restrictions lifted in Java 24/25
-
-						---
-
-						> Virtual threads are lightweight threads that reduce the effort of writing,
-						maintaining, and debugging high-throughput concurrent applications.
-
-						from [Oracle's website](https://docs.oracle.com/en/java/javase/21/core/virtual-threads.html)
 
 						---
 
@@ -146,27 +150,29 @@ val done: Future[Done] = Source.range(1, 100)
 
 						## In the old days
 
-						```scala
-						val person = db.findById(id)
+						```java
+						var person = db.findById(id);
 
-						if person.hasLicense() then
-						  bankingService.transferFunds(person, dealership, amount)
-						  dealerService.reserveCar(person)
+						if (person.hasLicense()) {
+						  bankingService.transferFunds(person, dealership, amount);
+						  dealerService.reserveCar(person);
+						}
 						```
 
 						---
 
 						## More recently
 
-						```scala
-db.findById(id).flatMap: person =>
-  if person.hasLicense() then
-    bankingService
-	  .transferFunds(person, dealership, amount)
-	  .flatMap: transferResult =>
-	    dealerService.reserveCar(person)
+						```java
+db.findById(id).thenCompose(person -> {
+  if (person.hasLicense())
+    return bankingService
+      .transferFunds(person, dealership, amount)
+      .thenCompose(transferResult ->
+        dealerService.reserveCar(person));
   else
-    Future.successful(())
+    return CompletableFuture.completedFuture(null);
+});
 						```
 
 						technical concerns > code readability
@@ -204,12 +210,13 @@ db.findById(id).flatMap: person =>
 
 						## In the new days
 
-						```scala
-						val person = db.findById(id)
+						```java
+						var person = db.findById(id);
 
-						if person.hasLicense() then
-						  bankingService.transferFunds(person, dealership, amount)
-						  dealerService.reserveCar(person)
+						if (person.hasLicense()) {
+						  bankingService.transferFunds(person, dealership, amount);
+						  dealerService.reserveCar(person);
+						}
 						```
 
 						---
@@ -258,21 +265,22 @@ db.findById(id).flatMap: person =>
 
 						## Akka/Pekko streams
 
-						```scala
-implicit val system: ActorSystem = ActorSystem("demo")
-implicit val ec: ExecutionContext = system.dispatcher
+						```java
+var system = ActorSystem.create("streams");
+var delayed = CompletableFuture.delayedExecutor(5,
+  TimeUnit.SECONDS);
 
-val nats = Source.unfold(0): i => Some((i + 1, i + 1))
+var nats = Source.unfold(0, i ->
+  Optional.of(Pair.create(i + 1, i + 1)));
 
-def delayedCompute(i: Int): Future[Int] =
-  after(5.seconds, using = system.scheduler)(Future(i * 3))
-
-val done: Future[Done] = Source.range(1, 100)
-  .throttle(1, 1.second)
-  .mapAsync(4)(i => delayedCompute(i).map(_ + 1))
-  .filter(_ % 2 == 0)
+Source.range(1, 100)
+  .throttle(1, Duration.ofSeconds(1))
+  .mapAsync(4, i -> CompletableFuture
+    .supplyAsync(() -> i * 3, delayed)
+    .thenApply(k -> k + 1))
+  .filter(i -> i % 2 == 0)
   .zip(nats)
-  .runForeach(println)
+  .runForeach(System.out::println, system);
 						```
 
 						---
@@ -287,13 +295,13 @@ val done: Future[Done] = Source.range(1, 100)
 						## Reactive Streams & implementations
 
 						* `Publisher` / `Subscriber`: standard
-						* Akka/Pekko Streams, fs2, ZIO streams, RxJava, Reactor: implementations
+						* Akka/Pekko Streams, RxJava, Reactor: implementations
 
 						---
 
 						## But ...
 
-						* `Future`s/`IO`s are viral
+						* `Future`s/`Mono`s/... are viral
 						* "lifted" syntax: overhead
 						* lost context in case of errors
 
@@ -311,9 +319,9 @@ val done: Future[Done] = Source.range(1, 100)
 
 						---
 
-						## Ox: Channels & Flows
+						## Jox: Channels & Flows
 
-						<img src="img/ox.png" style="height: 600px;">
+						<img src="img/jox.png" style="height: 600px;">
 
 						---
 
@@ -322,87 +330,95 @@ val done: Future[Done] = Source.range(1, 100)
 						* built-in control flow
 						  * `for`, `if`, `try-catch-finally`
 
-						* composing operations using the virtual `;`
-						  * not `.flatMap` / `.map`
+						* composing operations using `;`
+						  * not `.thenCompose` / `.map` / ...
 
 						---
 
 						## Stages & emits
 
-						```scala
-trait FlowStage[+T]:
-  def run(emit: FlowEmit[T]): Unit
+						```java
+interface FlowStage<T> {
+  void run(FlowEmit<T> emit) throws Exception;
+}
 
-trait FlowEmit[-T]:
-  def apply(t: T): Unit
+interface FlowEmit<T> {
+  void apply(T t) throws Exception;
+}
 						```
 
 						---
 
 						## Top-level flow
 
-						```scala
-						class Flow[+T](val last: FlowStage[T]) extends FlowOps[T]
+						```java
+						class Flow<T> {
+						  final FlowStage<T> last;
+						  Flow(FlowStage<T> last) { this.last = last; }
+
+						  // operations
+						}
 						```
 
 						---
 
 						## Example infinite stream
 
-						```scala[|1|2|4-7]
-def iterate[T](zero: T)(f: T => T): Flow[T] =
-  Flow(new FlowStage[T]:
-    override def run(emit: FlowEmit[T]): Unit =
-      var t = zero
-      forever:
-        emit(t)
-        t = f(t)
-)
+						```java[|1|2|3-7]
+static <T> Flow<T> iterate(T zero, Function<T, T> f) {
+  return new Flow<>(emit -> {
+    var t = zero;
+    while (true) {
+      emit.apply(t);
+      t = f.apply(t);
+    }
+  });
+}
 						```
 
 						---
 
 						## Example consumer
 
-						```scala
-class Flow[+T](protected val last: FlowStage[T]):
+						```java
+class Flow<T> {
   // ...
 
-  def runToList(): List[T] =
-    val b = List.newBuilder[T]
-    last.run(new FlowEmit[T]:
-      def apply(t: T): Unit = b += t
-    )
-    b.result()
+  List<T> runToList() throws Exception {
+    var b = new ArrayList<T>();
+    last.run(t -> b.add(t));
+    return b;
+  }
+}
 						```
 
 						---
 
 						## Example transformation
 
-						```scala[|4|6|7]
-class Flow[+T](protected val last: FlowStage[T]):
+						```java[|4|6|7]
+class Flow<T> {
   // ...
 
-  def map[U](f: T => U): Flow[U] = Flow(new FlowStage[T]:
-    override def run(emit: FlowEmit[T]): Unit =
-      last.run(new FlowEmit[T]:
-        def apply(t: T): Unit = emit(f(t))
-      )
-  )
+  <U> Flow<U> map(Function<T, U> f) {
+    return new Flow<>(emit ->
+      last.run(t ->
+        emit.apply(f.apply(t))));
+  }
+}
 						```
 
 						---
 
 						## Single-thread pipeline
 
-						```scala
-val result: List[Int] = Flows
-  .iterate(1, _ + 1)
-  .map(_ * 2)
-  .filter(_ % 3 == 2)
+						```java
+List<Integer> result = Flows
+  .iterate(1, i -> i + 1)
+  .map(i -> i * 2)
+  .filter(i -> i % 3 == 2)
   .take(10)
-  .runToList()
+  .runToList();
 						```
 
 						---
@@ -447,36 +463,37 @@ val result: List[Int] = Flows
 
 						---
 
-						```scala
-						val ch = Channel.buffered[Int](4)
+						```java
+						var ch = Channel.<Integer>newBufferedChannel(4);
 
-						ch.send(1)
-						ch.send(2)
-						println(ch.receive())
+						ch.send(1);
+						ch.send(2);
+						System.out.println(ch.receive());
 						```
 
 						---
 
-						```scala [|7]
-						val ch1 = Channel.bufferedDefault[String]
-						val ch2 = Channel.bufferedDefault[String]
+						```java [|8]
+						var ch1 = Channel.<String>newBufferedDefaultChannel();
+						var ch2 = Channel.<String>newBufferedDefaultChannel();
 
-						Thread.ofVirtual().start(() => ch1.send("v1"))
-						Thread.ofVirtual().start(() => ch2.send("v2"))
+						Thread.ofVirtual().start(() -> ch1.send("v1"));
+						Thread.ofVirtual().start(() -> ch2.send("v2"));
 
-						println(select(ch1.receiveClause(), ch2.receiveClause()))
+						System.out.println(
+						  select(ch1.receiveClause(), ch2.receiveClause()));
 						```
 
 						---
 
-						```scala
-						val ch = Channel.buffered[String](4)
+						```java
+						var ch = Channel.<String>newBufferedChannel(4);
 
-						ch.send("hello")
-						ch.done()
+						ch.send("hello");
+						ch.done();
 
-						println("Received: " + ch.receiveOrClosed())
-						println("Received: " + ch.receiveOrClosed())
+						System.out.println("Received: " + ch.receiveOrClosed());
+						System.out.println("Received: " + ch.receiveOrClosed());
 						```
 
 						```text
@@ -495,33 +512,34 @@ val result: List[Int] = Flows
 
 						---
 
-						```scala[|1|2,6|10]
-val result = supervised:
-  val f1 = scope.fork:
-    sleep(500.millis)
-	5
-
-  val f2 = scope.fork:
-    sleep(1000.millis)
-	6
-
-  f1.join() + f2.join()
+						```java[|1|2,6|10]
+var result = supervised(scope -> {
+  var f1 = scope.fork(() -> {
+    Thread.sleep(500);
+    return 5;
+  });
+  var f2 = scope.fork(() -> {
+    Thread.sleep(1000);
+    return 6;
+  });
+  return f1.join() + f2.join();
+});
 						```
 
 						---
 
-						```scala[|4|11]
-val result = supervised:
-  val f1 = scope.fork:
-    sleep(500.millis)
-	throw new RuntimeException("Giving up!");
-
-  val f2 = scope.fork:
-    sleep(1000.millis)
-    6
-
-  f1.join() + f2.join()
-()
+						```java[|4|10]
+supervised(scope -> {
+  var f1 = scope.fork(() -> {
+    Thread.sleep(500);
+    throw new RuntimeException("Giving up!");
+  });
+  var f2 = scope.fork(() -> {
+    Thread.sleep(1000);
+    return 6;
+  });
+  return f1.join() + f2.join();
+});
 						```
 
 						---
@@ -530,19 +548,22 @@ val result = supervised:
 
 						---
 
-						```scala[|6,12]
-val result = supervised:
-  val result = Promise[String]()
+						```java[|6,11]
+var result = supervised(scope -> {
+  var winner = new CompletableFuture<String>();
 
-  val f1 = scope.fork:
-    sleep(500.millis)
-    result.complete(Success("Number 1 won!"))
+  scope.fork(() -> {
+    Thread.sleep(500);
+    return winner.complete("Number 1 won!");
+  });
 
-  val f2 = scope.fork:
-    sleep(1000.millis)
-    result.complete(Success("Number 2 won!"))
+  scope.fork(() -> {
+    Thread.sleep(1000);
+    return winner.complete("Number 2 won!");
+  });
 
-  result.future.get()
+  return winner.get();
+});
 						```
 
 						---
@@ -556,26 +577,39 @@ val result = supervised:
 
 						---
 
+						## Why not simply JEP 505?
+
+						* the scope body is **not interrupted** when a fork fails
+						  * the coordinator can hang on a blocking call
+						* scope implementation split between `Joiner` & body
+
+						---
+
 						<h2 class="r-fit-text" style="background: linear-gradient(to right, #66C4DD, #58BA47); -webkit-background-clip: text; color: transparent;">Part V: Asynchronous Streams</h2>
 
 						---
 
-						```scala
-def merge[U >: T](other: Flow[U]): Flow[U] =
-  Flow((emit: FlowEmit[U]) =>
-    unsupervised:
-      val c1 = outer.runToChannel()
-      val c2 = other.runToChannel()
+						```java
+<U> Flow<U> merge(Flow<U> other) {
+  return new Flow<>(emit ->
+    supervised(scope -> {
+      var c1 = this.runToChannel(scope);
+      var c2 = other.runToChannel(scope);
 
-      repeatWhile:
-        selectOrClosed(c1, c2) match
-          case ChannelClosed.Done =>
-            if c1.isClosedForReceive
-            then channelToEmit(c2, emit)
-            else channelToEmit(c1, emit)
-            false
-          case e: ChannelClosed.Error => throw e.toThrowable
-          case r: U @unchecked        => emit(r); true)
+      while (true) {
+        var r = selectOrClosed(c1.receiveClause(), c2.receiveClause());
+        switch (r) {
+          case ChannelDone _ -> {
+            if (c1.isClosedForReceive()) channelToEmit(c2, emit);
+            else channelToEmit(c1, emit);
+            return null;
+          }
+          case ChannelError e -> throw e.toException();
+          default -> emit.apply((U) r);
+        }
+      }
+    }));
+}
 						```
 
 						---
@@ -584,22 +618,27 @@ def merge[U >: T](other: Flow[U]): Flow[U] =
 
 						---
 
-						```scala [2|3|4-5|8|15]
-def merge[U >: T](other: Flow[U]): Flow[U] =
-  Flow((emit: FlowEmit[U]) =>
-    unsupervised:
-      val c1 = outer.runToChannel()
-      val c2 = other.runToChannel()
+						```java [2|3|4-5|8|16]
+<U> Flow<U> merge(Flow<U> other) {
+  return new Flow<>(emit ->
+    supervised(scope -> {
+      var c1 = this.runToChannel(scope);
+      var c2 = other.runToChannel(scope);
 
-      repeatWhile:
-        selectOrClosed(c1, c2) match
-          case ChannelClosed.Done =>
-            if c1.isClosedForReceive
-            then channelToEmit(c2, emit)
-            else channelToEmit(c1, emit)
-            false
-          case e: ChannelClosed.Error => throw e.toThrowable
-          case r: U @unchecked        => emit(r); true)
+      while (true) {
+        var r = selectOrClosed(c1.receiveClause(), c2.receiveClause());
+        switch (r) {
+          case ChannelDone _ -> {
+            if (c1.isClosedForReceive()) channelToEmit(c2, emit);
+            else channelToEmit(c1, emit);
+            return null;
+          }
+          case ChannelError e -> throw e.toException();
+          default -> emit.apply((U) r);
+        }
+      }
+    }));
+}
 						```
 
 						---
@@ -616,42 +655,43 @@ def merge[U >: T](other: Flow[U]): Flow[U] =
 
 						## Pekko/Akka streams
 
-						```scala
-implicit val system: ActorSystem = ActorSystem("demo")
-implicit val ec: ExecutionContext = system.dispatcher
+						```java
+var system = ActorSystem.create("streams");
+var delayed = CompletableFuture.delayedExecutor(5,
+  TimeUnit.SECONDS);
 
-val nats = Source.unfold(0): i =>
-  Some((i + 1, i + 1))
+var nats = Source.unfold(0, i ->
+  Optional.of(Pair.create(i + 1, i + 1)));
 
-def delayedCompute(i: Int): Future[Int] =
-  after(5.seconds, using = system.scheduler)(Future(i * 3))
-
-val done: Future[Done] = Source.range(1, 100)
-  .throttle(1, 1.second)
-  .mapAsync(4)(i => delayedCompute(i).map(_ + 1))
-  .filter(_ % 2 == 0)
+Source.range(1, 100)
+  .throttle(1, Duration.ofSeconds(1))
+  .mapAsync(4, i -> CompletableFuture
+    .supplyAsync(() -> i * 3, delayed)
+    .thenApply(k -> k + 1))
+  .filter(i -> i % 2 == 0)
   .zip(nats)
-  .runForeach(println)
+  .runForeach(System.out::println, system);
 						```
 
 						---
 
-						## Ox/Jox Flows
+						## Jox Flows
 
-						```scala [|4|6|7-9|1-2,12|13]
-val nats = Flow.unfold(0)(i => Some((i + 1, i + 1)))
+						```java [|5|7|8-10|1-2,13|14]
+var nats = Flows.unfold(0, i ->
+  Optional.of(Map.entry(i + 1, i + 1)));
 
-Flow
+Flows
   .range(1, 100, 1)
-  .throttle(1, 1.second)
-  .mapPar(4) { i =>
-    sleep(5.seconds)
-    val j = i * 3
-    j + 1
-  }
-  .filter(_ % 2 == 0)
+  .throttle(1, Duration.ofSeconds(1))
+  .mapPar(4, i -> {
+    Thread.sleep(5000);
+    var j = i * 3;
+    return j + 1;
+  })
+  .filter(i -> i % 2 == 0)
   .zip(nats)
-  .runForeach(println)
+  .runForeach(System.out::println);
 						```
 
 						---
@@ -674,36 +714,45 @@ Flow
 
 						---
 
-						```scala[|2,5|4,7]
-def runToChannel()(using OxUnsupervised): Source[T] =
-  val ch = Channel.bufferedDefault[T]
-  forkUnsupervised(ch) {
-    try
-      last.run((t: T) => ch.send(t))
-      ch.done()
-    catch case e: Throwable => ch.error(e)
-  }.discard
-  ch
+						```java[|2,5|4,7-9]
+Source<T> runToChannel(Scope scope) {
+  var ch = Channel.<T>newBufferedDefaultChannel();
+  scope.forkUnsupervised(() -> {
+    try {
+      last.run(t -> ch.send(t));
+      ch.done();
+    } catch (Throwable e) {
+      ch.error(e);
+    }
+    return null;
+  });
+  return ch;
+}
 						```
 
 						---
 
-						```scala [3,14]
-def merge[U >: T](other: Flow[U]): Flow[U] =
-  Flow((emit: FlowEmit[U]) =>
-    unsupervised:
-      val c1 = outer.runToChannel()
-      val c2 = other.runToChannel()
+						```java [3,15]
+<U> Flow<U> merge(Flow<U> other) {
+  return new Flow<>(emit ->
+    supervised(scope -> {
+      var c1 = this.runToChannel(scope);
+      var c2 = other.runToChannel(scope);
 
-      repeatWhile:
-        selectOrClosed(c1, c2) match
-          case ChannelClosed.Done =>
-            if c1.isClosedForReceive
-            then channelToEmit(c2, emit)
-            else channelToEmit(c1, emit)
-            false
-          case e: ChannelClosed.Error => throw e.toThrowable
-          case r: U @unchecked        => emit(r); true)
+      while (true) {
+        var r = selectOrClosed(c1.receiveClause(), c2.receiveClause());
+        switch (r) {
+          case ChannelDone _ -> {
+            if (c1.isClosedForReceive()) channelToEmit(c2, emit);
+            else channelToEmit(c1, emit);
+            return null;
+          }
+          case ChannelError e -> throw e.toException();
+          default -> emit.apply((U) r);
+        }
+      }
+    }));
+}
 						```
 
 						---
@@ -773,11 +822,11 @@ def merge[U >: T](other: Flow[U]): Flow[U] =
 
 						---
 
-						## Ox Flows
+						## Jox Flows
 
 						* powerful, familiar API
 						* direct control flow
-						* no `Future` / `IO` virality
+						* no `Future` virality
 						* lazy evaluation model
 						* sync & async
 
@@ -803,33 +852,21 @@ def merge[U >: T](other: Flow[U]): Flow[U] =
 
 						---
 
-						<img src="img/sml.png" alt="SoftwareMill logo" style="height: 150px;"><img src="img/vl.png" alt="VirtusLab logo" style="height: 150px;">
-
-						### Solving the hard problems that our clients face, using software
-						<!-- .element: style="color: #42AFFAFF;" -->
-
-						---
-
-						<img src="img/qr.png">
-
-						---
-
 						## What's available now
 
-						* Java 21 w/ virtual threads
-						* [Ox](https://github.com/softwaremill/ox): channels, flows, concurrency scopes
-						* [Jox](https://github.com/softwaremill/jox): java version
+						* Java 25 w/ virtual threads
+						* [Jox](https://github.com/softwaremill/jox): channels, flows, concurrency scopes
 						* Structured Concurrency, [JEP 505 (preview)](https://openjdk.org/jeps/505)
 
 						```java
-						val starOnGitHub = true
+						var starOnGitHub = true;
 						```
 						<!-- .element: style="text-align: center; font-size:40px;" -->
 
 						---
 
 						```java
-						val thankYou = true
+						var thankYou = true;
 						```
 						<!-- .element: style="text-align: center; font-size:40px;" -->
 
